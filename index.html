@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sparse Reach - an attention pattern playground</title>
+<meta name="description" content="Design a sparse attention pattern and watch multi-hop reachability grow layer by layer.">
+<meta property="og:title" content="Sparse Reach">
+<meta property="og:description" content="Design a sparse attention pattern. Watch what one token can see after L layers.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="hero">
+  <div class="hero-mark" aria-hidden="true">
+    <svg viewBox="0 0 32 32" width="36" height="36">
+      <rect x="1" y="1" width="30" height="30" rx="8" fill="none" stroke="currentColor" stroke-opacity=".22"/>
+      <g fill="currentColor">
+        <circle cx="7" cy="7" r="2"/><circle cx="13" cy="7" r="1.2"/>
+        <circle cx="9" cy="13" r="2"/><circle cx="17" cy="13" r="1.2"/>
+        <circle cx="11" cy="19" r="2"/><circle cx="21" cy="19" r="1.2"/>
+        <circle cx="13" cy="25" r="2"/><circle cx="25" cy="25" r="1.2"/>
+      </g>
+    </svg>
+  </div>
+  <h1>Sparse Reach</h1>
+  <p class="tagline">Design an attention pattern. Watch what one token can see after <em>L</em> layers.</p>
+</header>
+
+<main class="layout">
+
+  <aside class="panel controls">
+    <div class="control">
+      <div class="control-head"><label for="N">sequence length</label><output id="NVal" for="N">128</output></div>
+      <input id="N" type="range" min="32" max="256" step="32" value="128">
+    </div>
+
+    <div class="control">
+      <div class="control-head"><label for="mode">pattern</label></div>
+      <select id="mode">
+        <option value="local">sliding window</option>
+        <option value="strided">strided + window</option>
+        <option value="block">block-local</option>
+        <option value="random">random k</option>
+        <option value="global">global + random</option>
+        <option value="bigbird" selected>big bird mix</option>
+      </select>
+    </div>
+
+    <div class="control" id="row-w">
+      <div class="control-head"><label for="w">window</label><output id="wVal" for="w">4</output></div>
+      <input id="w" type="range" min="1" max="16" step="1" value="4">
+    </div>
+
+    <div class="control" id="row-s">
+      <div class="control-head"><label for="s">stride</label><output id="sVal" for="s">8</output></div>
+      <input id="s" type="range" min="2" max="32" step="2" value="8">
+    </div>
+
+    <div class="control" id="row-k">
+      <div class="control-head"><label for="k">random edges</label><output id="kVal" for="k">4</output></div>
+      <input id="k" type="range" min="0" max="16" step="1" value="4">
+    </div>
+
+    <div class="control" id="row-g">
+      <div class="control-head"><label for="g">global tokens</label><output id="gVal" for="g">2</output></div>
+      <input id="g" type="range" min="0" max="8" step="1" value="2">
+    </div>
+
+    <div class="control" id="row-b">
+      <div class="control-head"><label for="b">block size</label><output id="bVal" for="b">4</output></div>
+      <input id="b" type="range" min="2" max="16" step="2" value="4">
+    </div>
+
+    <div class="control">
+      <div class="control-head"><label for="L">layers</label><output id="LVal" for="L">6</output></div>
+      <input id="L" type="range" min="1" max="12" step="1" value="6">
+    </div>
+
+    <label class="check"><input type="checkbox" id="causal" checked> causal - each token only looks left</label>
+
+    <button id="play" class="play" type="button">play layers</button>
+
+    <p class="hint">Click any row to follow that token. The URL carries the whole pattern - copy it to share.</p>
+  </aside>
+
+  <section class="panel stage">
+    <div class="matrices">
+      <figure class="matrix">
+        <canvas id="maskCanvas" width="512" height="512" aria-label="Attention mask for one layer"></canvas>
+        <figcaption><span class="dot mint"></span> one layer <span id="maskCaption" class="muted"></span></figcaption>
+      </figure>
+      <figure class="matrix">
+        <canvas id="reachCanvas" width="512" height="512" aria-label="Multi-hop reachability after L layers"></canvas>
+        <figcaption><span class="dot amber"></span> reach after <span id="reachLayerLabel">6</span> layers</figcaption>
+      </figure>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><span class="stat-value" id="statEdges">-</span><span class="stat-label">edges / query</span></div>
+      <div class="stat"><span class="stat-value" id="statCost">-</span><span class="stat-label">of dense compute</span></div>
+      <div class="stat"><span class="stat-value" id="statReach">-</span><span class="stat-label">tokens visible (avg)</span></div>
+      <div class="stat"><span class="stat-value" id="statReachPct">-</span><span class="stat-label">of the sequence</span></div>
+    </div>
+
+    <figure class="chart">
+      <canvas id="chartCanvas" width="512" height="120"></canvas>
+      <figcaption>average reach, layer by layer</figcaption>
+    </figure>
+
+    <figure class="strip">
+      <canvas id="stripCanvas" width="512" height="12"></canvas>
+      <figcaption id="stripCaption">click a row to follow a token</figcaption>
+    </figure>
+  </section>
+
+</main>
+
+<section class="about">
+  <h2>how to read this</h2>
+  <p>Every pixel is a query/key pair. A lit cell means that query may attend to that key. That is one layer. Stack <em>L</em> of them and information starts to hop: a token reaches another if some path exists through the pattern, layer after layer. Reach is the thing sparse attention is really trading against compute.</p>
+  <p>A sliding window grows reach one window per layer - linear and predictable. A handful of global tokens collapses the graph in two hops at almost no cost. Random edges are cheap insurance against disconnected pockets. The interesting designs are the ones that spend a few percent of dense compute and still see everything that matters.</p>
+  <p class="signature">Sparse Reach was built by SubQ Savant 1.4 - a sparse-attention model with opinions about sparsity - in Adi's homelab, 2026.</p>
+</section>
+
+<footer>
+  <p><a href="https://github.com/ServerReset/sparse-reach">source on GitHub</a> &middot; MIT &middot; built by SubQ Savant 1.4</p>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
